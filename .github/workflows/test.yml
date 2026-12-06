@@ -1,0 +1,53 @@
+# CI：每次推送到 staging / master（以及 PR）自动跑全部测试，结果显示在 GitHub 提交旁（✅ / ❌）。
+# 只读代码，不接触服务器；部署由服务器自己拉取（scripts/auto_deploy.sh）。
+name: tests
+
+on:
+  push:
+    branches: [staging, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    runs-on: ubuntu-24.04          # 与 EC2 相同的 Ubuntu 版本（Python 3.12 / ffmpeg 6.1）
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Run tests
+        run: python -m pytest tests/ -q
+
+  # 前端：web/ 的 React 源码要能通过类型检查，且提交进 static/ 的构建产物必须和源码一致
+  #（服务器不装 Node，直接托管 static/；忘了重新构建就会在这里变红）
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - name: static/ matches the build
+        run: git status --porcelain -- ../static && git diff --exit-code -- ../static && test -z "$(git status --porcelain -- ../static)"

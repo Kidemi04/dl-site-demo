@@ -1,0 +1,213 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  dl-site remote transcoding. A Lambda Function URL (HMAC-signed requests, secret in SSM SecureString)
+  hands out S3 presigned URLs, runs ffmpeg libx264 on arm64 and returns the H.264 file. The server keeps
+  no AWS credentials. Local ffmpeg transcoding in app.py stays as the fallback (DL_TRANSCODE=local|auto).
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+
+Parameters:
+  SecretParamName:
+    Type: String
+    Default: /dl-site/transcode-secret
+    AllowedPattern: "^/[A-Za-z0-9_./-]+$"
+    Description: SSM SecureString parameter holding the shared HMAC secret (create it before deploying).
+  FfmpegLayerArn:
+    Type: String
+    Default: ""
+    Description: Optional prebuilt ffmpeg layer ARN. Leave empty to use the layer packaged from layer.zip (build_layer.py).
+  Arch:
+    Type: String
+    Default: arm64
+    AllowedValues: [arm64, x86_64]
+    Description: Lambda CPU architecture (layer.zip must contain the matching static ffmpeg).
+  MemorySize:
+    Type: Number
+    Default: 10240
+    MinValue: 1024
+    MaxValue: 10240
+    Description: Lambda memory in MB (10240 = 6 vCPU). New accounts may be capped at 3008 until a quota increase.
+  ReservedConcurrency:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    Description: 0 = no reservation. New accounts (concurrency limit 10) cannot reserve any, so keep 0 there.
+
+Conditions:
+  UsePackagedLayer: !Equals [!Ref FfmpegLayerArn, ""]
+  HasReservation: !Not [!Equals [!Ref ReservedConcurrency, 0]]
+
+Resources:
+  WorkBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Scratch space for in/ (source) and out/ (H.264) files; everything expires after 1 day.
+        must:
+          - Never public; access only via presigned URLs signed by the function role.
+          - No versioning on purpose, so expired scratch files are really gone.
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-scratch
+            Status: Enabled
+            ExpirationInDays: 1
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  WorkBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref WorkBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt WorkBucket.Arn
+              - !Sub "${WorkBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  FunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-fn"
+      RetentionInDays: 7
+
+  FunctionRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Least privilege - read the secret, read/write scratch prefixes, write its own logs.
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: transcode
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                  - s3:DeleteObject
+                Resource: !Sub "${WorkBucket.Arn}/in/*"
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                Resource: !Sub "${WorkBucket.Arn}/out/*"
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                  - s3:DeleteObject
+                Resource: !Sub "${WorkBucket.Arn}/seg/*"
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SecretParamName}"
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "${FunctionLogGroup.Arn}"
+
+  FfmpegLayer:
+    Type: AWS::Lambda::LayerVersion
+    Condition: UsePackagedLayer
+    Properties:
+      Description: !Sub "Static ffmpeg for ${Arch} (bin/ffmpeg)"
+      Content: layer.zip
+      CompatibleArchitectures:
+        - !Ref Arch
+      CompatibleRuntimes:
+        - python3.12
+
+  Function:
+    Type: AWS::Lambda::Function
+    DependsOn: FunctionLogGroup
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Offloads libx264 from the small server; arm64 is cheaper per GB-second.
+        must:
+          - Handler must verify the HMAC signature before doing anything (Function URL is AuthType NONE).
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-fn"
+      Description: dl-site H.264 transcoding
+      Runtime: python3.12
+      Architectures:
+        - !Ref Arch
+      Handler: handler.lambda_handler
+      Code: src/
+      Role: !GetAtt FunctionRole.Arn
+      MemorySize: !Ref MemorySize
+      EphemeralStorage:
+        Size: 10240
+      Timeout: 900
+      ReservedConcurrentExecutions: !If [HasReservation, !Ref ReservedConcurrency, !Ref AWS::NoValue]
+      Layers:
+        - !If [UsePackagedLayer, !Ref FfmpegLayer, !Ref FfmpegLayerArn]
+      Environment:
+        Variables:
+          BUCKET: !Ref WorkBucket
+          SECRET_PARAM: !Ref SecretParamName
+          FFMPEG: /opt/bin/ffmpeg
+
+  FunctionUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt Function.Arn
+      AuthType: NONE
+
+  UrlInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Function
+      Action: lambda:InvokeFunctionUrl
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+
+  UrlInvokeFunctionPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Function
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      InvokedViaFunctionUrl: true
+
+Outputs:
+  FunctionUrl:
+    Description: Put this into DL_TRANSCODE_URL in transcode.env of each site
+    Value: !GetAtt FunctionUrl.FunctionUrl
+  Bucket:
+    Value: !Ref WorkBucket

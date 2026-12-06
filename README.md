@@ -1,6 +1,6 @@
 # dl-site (Public Demo Edition)
 
-A self-hosted personal media downloader and streaming workbench built with **FastAPI**, **React + TypeScript (Vite)**, **WebAuthn Passkey authentication**, **yt-dlp / ffmpeg**, and optional **AWS Lambda** remote transcoding.
+**[▶ Live Interactive Web Sandbox](https://kidemi04.github.io/dl-site-demo/)** · Self-hosted personal media downloader and streaming workbench built with **FastAPI**, **React + TypeScript (Vite)**, **WebAuthn Passkey authentication**, **yt-dlp / ffmpeg**, and optional **AWS Lambda** remote transcoding.
 
 > **Note:** This repository is a sanitized public demo edition of my daily self-hosted tool. Private deployment configs, domains, and server automation scripts have been removed.
 

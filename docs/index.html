@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>dl-site — Interactive Media Workbench Demo</title>
+  <style>
+    :root {
+      --bg: #0f1012; --surface: #17191d; --surface-2: #202329; --border: #2c3038;
+      --text: #f3f4f6; --muted: #9ca3af; --accent: #f3f4f6; --accent-fg: #0f1012;
+      --ok: #22c55e; --warn: #f59e0b;
+      --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    [data-theme="light"] {
+      --bg: #f8f8f6; --surface: #ffffff; --surface-2: #f1f1ee; --border: #e2e2dd;
+      --text: #141517; --muted: #6b7280; --accent: #141517; --accent-fg: #ffffff;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); line-height: 1.5; }
+    .banner {
+      background: var(--surface-2); border-bottom: 1px solid var(--border);
+      text-align: center; padding: 8px 16px; font-size: 12.5px; color: var(--muted);
+    }
+    .banner a { color: var(--text); font-weight: 500; }
+    .shell { max-width: 920px; margin: 0 auto; padding: 24px 20px 64px; }
+    nav {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 12px; padding-bottom: 20px; border-bottom: 1px solid var(--border);
+    }
+    .brand { font-weight: 700; font-size: 17px; letter-spacing: -0.02em; display: flex; align-items: center; gap: 8px; }
+    .pill { font-size: 11px; font-family: var(--mono); padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+    .nav-tabs, .nav-actions { display: flex; gap: 6px; align-items: center; }
+    button {
+      font-family: var(--sans); font-size: 13px; font-weight: 500; cursor: pointer;
+      border-radius: 8px; padding: 7px 12px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); transition: all 0.15s;
+    }
+    button:hover { background: var(--surface-2); }
+    button.active, button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
+    button.ghost { border-color: transparent; background: transparent; color: var(--muted); }
+    button.ghost.active { color: var(--text); background: var(--surface-2); border-color: var(--border); }
+    .card {
+      margin-top: 20px; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 20px;
+    }
+    h2 { margin: 0 0 6px; font-size: 18px; letter-spacing: -0.01em; }
+    .muted { color: var(--muted); font-size: 13.5px; margin: 0; }
+    .row { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+    input[type="text"], input[type="password"] {
+      flex: 1 1 260px; background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 9px; padding: 10px 13px;
+      font-size: 14px; font-family: var(--sans);
+    }
+    input:focus { outline: none; border-color: var(--muted); }
+    .samples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+    .sample-chip { font-size: 12px; padding: 5px 10px; border-radius: 999px; }
+    .options-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-top: 14px; }
+    .opt {
+      padding: 12px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--bg); cursor: pointer; text-align: left;
+    }
+    .opt.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .opt .title { font-weight: 600; font-size: 13.5px; }
+    .opt .meta { font-size: 12px; color: var(--muted); margin-top: 3px; font-family: var(--mono); }
+    .job {
+      margin-top: 12px; padding: 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg);
+    }
+    .job-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 600; }
+    .stages { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+    .stage { font-size: 11px; font-family: var(--mono); padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border); color: var(--muted); }
+    .stage.done { border-color: rgba(34, 197, 94, 0.5); color: var(--ok); }
+    .stage.now { border-color: var(--accent); color: var(--text); font-weight: 600; }
+    .bar { height: 6px; border-radius: 999px; background: var(--surface-2); margin-top: 10px; overflow: hidden; }
+    .bar > div { height: 100%; background: var(--accent); transition: width 0.25s linear; }
+    .list-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      padding: 12px 0; border-bottom: 1px solid var(--border);
+    }
+    .list-item:last-child { border-bottom: none; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="banner">
+    Interactive Browser Sandbox of <strong>dl-site</strong> (mocked backend for public safety — run locally via <code>uvicorn app:app</code> for real <code>yt-dlp</code>/<code>ffmpeg</code>).
+    <a href="https://github.com/Kidemi04/dl-site-demo" target="_blank" rel="noopener">View GitHub Repo ↗</a>
+  </div>
+
+  <div class="shell">
+    <nav>
+      <div class="brand">dl-site <span class="pill">demo v1.0</span></div>
+      <div class="nav-tabs" id="navTabs">
+        <button class="ghost active" data-view="home" data-i18n="navHome">Workbench</button>
+        <button class="ghost" data-view="settings" data-i18n="navSettings">Passkeys &amp; Settings</button>
+        <button class="ghost" data-view="login" data-i18n="navLogin">Login Screen</button>
+      </div>
+      <div class="nav-actions">
+        <button id="langBtn">中文</button>
+        <button id="themeBtn">Light</button>
+      </div>
+    </nav>
+
+    <!-- HOME VIEW -->
+    <section id="view-home">
+      <div class="card">
+        <h2 data-i18n="parseTitle">Paste a media URL</h2>
+        <p class="muted" data-i18n="parseDesc">Supports YouTube, Bilibili (BV IDs), and Instagram links with format inspection &amp; subtitle pipelines.</p>
+        <div class="row">
+          <input type="text" id="urlInput" placeholder="https://www.youtube.com/watch?v=aqz-KE-bpKQ" />
+          <button class="primary" id="parseBtn" data-i18n="parseBtn">Inspect formats</button>
+        </div>
+        <div class="samples">
+          <span class="muted" style="font-size:12px" data-i18n="trySample">Try a sample:</span>
+          <button class="sample-chip" data-sample="yt">YouTube 4K (Big Buck Bunny)</button>
+          <button class="sample-chip" data-sample="bili">Bilibili 1080P60 (BV1xx411c7mD)</button>
+          <button class="sample-chip" data-sample="ig">Instagram Reel (1080p)</button>
+        </div>
+
+        <div id="parsedPanel" class="hidden" style="margin-top:18px; padding-top:16px; border-top:1px solid var(--border)">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <div>
+              <div id="parsedTitle" style="font-weight:600;font-size:15px"></div>
+              <div id="parsedMeta" class="muted" style="font-size:12.5px;font-family:var(--mono)"></div>
+            </div>
+            <button class="primary" id="startDlBtn" data-i18n="startDl">Start Download Job</button>
+          </div>
+          <div class="options-list" id="optionsList"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="jobsTitle">Active &amp; Recent Jobs</h2>
+        <p class="muted" data-i18n="jobsDesc">Multi-stage pipeline: Prepare → Video/Audio Fetch → FFmpeg Merge → Ready.</p>
+        <div id="jobsList"></div>
+      </div>
+    </section>
+
+    <!-- SETTINGS VIEW -->
+    <section id="view-settings" class="hidden">
+      <div class="card">
+        <h2 data-i18n="passkeysTitle">WebAuthn Passkeys</h2>
+        <p class="muted" data-i18n="passkeysDesc">Passwordless sign-in bound to Touch ID, Face ID, or hardware security keys.</p>
+        <div id="passkeysList" style="margin-top:10px"></div>
+        <div class="row">
+          <button class="primary" id="addPasskeyBtn" data-i18n="addPasskey">+ Register Demo Passkey</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2 data-i18n="transcodeTitle">Remote AWS Lambda Transcoder</h2>
+        <p class="muted" data-i18n="transcodeDesc">Heavy H.265/AV1 transcodes are offloaded via HMAC-SHA256 signed Lambda Function URLs (see <code>infra/transcode/</code>).</p>
+        <div class="row" style="font-family:var(--mono);font-size:12.5px;color:var(--muted)">
+          <span>Status: Mocked (Ready) · Signing: HMAC-SHA256 ±300s · S3 Scratch: Enabled</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- LOGIN VIEW -->
+    <section id="view-login" class="hidden">
+      <div class="card" style="max-width:440px;margin:28px auto">
+        <h2 data-i18n="loginTitle">Sign in to dl-site</h2>
+        <p class="muted" data-i18n="loginDesc">Use your registered Passkey or account password.</p>
+        <div class="row" style="flex-direction:column;margin-top:16px">
+          <button class="primary" id="demoPasskeyLogin" data-i18n="passkeySignIn">Sign in with Passkey (Touch ID)</button>
+          <div style="text-align:center;font-size:12px;color:var(--muted);margin:4px 0">or</div>
+          <input type="text" value="demo-user" aria-label="Username" />
+          <input type="password" value="••••••••••••" aria-label="Password" />
+          <button id="demoPwLogin" data-i18n="pwSignIn">Sign in with password</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const DICT = {
+      en: {
+        navHome: "Workbench", navSettings: "Passkeys & Settings", navLogin: "Login Screen",
+        parseTitle: "Paste a media URL", parseDesc: "Supports YouTube, Bilibili (BV IDs), and Instagram links with format inspection & subtitle pipelines.",
+        parseBtn: "Inspect formats", trySample: "Try a sample:", startDl: "Start Download Job",
+        jobsTitle: "Active & Recent Jobs", jobsDesc: "Multi-stage pipeline: Prepare → Video/Audio Fetch → FFmpeg Merge → Ready.",
+        passkeysTitle: "WebAuthn Passkeys", passkeysDesc: "Passwordless sign-in bound to Touch ID, Face ID, or hardware security keys.",
+        addPasskey: "+ Register Demo Passkey", transcodeTitle: "Remote AWS Lambda Transcoder",
+        transcodeDesc: "Heavy H.265/AV1 transcodes are offloaded via HMAC-SHA256 signed Lambda Function URLs (see infra/transcode/).",
+        loginTitle: "Sign in to dl-site", loginDesc: "Use your registered Passkey or account password.",
+        passkeySignIn: "Sign in with Passkey (Touch ID)", pwSignIn: "Sign in with password"
+      },
+      zh: {
+        navHome: "下载工作台", navSettings: "通行密钥与设置", navLogin: "登录界面",
+        parseTitle: "粘贴视频链接", parseDesc: "支持 YouTube、B 站（BV 号）与 Instagram 链接，支持清晰度探测与字幕流。",
+        parseBtn: "解析格式", trySample: "点选示例：", startDl: "开始下载任务",
+        jobsTitle: "进行中与最近任务", jobsDesc: "多阶段流水线：准备 → 音视频拉取 → FFmpeg 合并 → 完成。",
+        passkeysTitle: "WebAuthn 通行密钥", passkeysDesc: "绑定 Touch ID、Face ID 或硬件密钥实现免密登录。",
+        addPasskey: "+ 添加演示通行密钥", transcodeTitle: "AWS Lambda 远程转码",
+        transcodeDesc: "重型 H.265/AV1 转码通过 HMAC-SHA256 签名卸载至 AWS Lambda（详见 infra/transcode/）。",
+        loginTitle: "登录 dl-site", loginDesc: "使用已绑定的通行密钥或账号密码登录。",
+        passkeySignIn: "使用通行密钥登录（Touch ID）", pwSignIn: "使用密码登录"
+      }
+    };
+
+    const SAMPLES = {
+      yt: {
+        url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+        platform: "YouTube", title: "Big Buck Bunny 60fps 4K — Official Blender Open Movie", duration: "10:34",
+        options: [
+          { id: "2160p", label: "2160p 60fps (VP9 + Opus)", size: "612 MB", transcode: "Lambda H.264" },
+          { id: "1080p", label: "1080p 60fps (H.264 + AAC)", size: "184 MB", transcode: "Direct Remux" },
+          { id: "audio", label: "Audio Only (M4A 256kbps)", size: "19.4 MB", transcode: "Direct" }
+        ]
+      },
+      bili: {
+        url: "https://www.bilibili.com/video/BV1xx411c7mD",
+        platform: "Bilibili", title: "Open-Source Animation Showcase — 1080P High Bitrate", duration: "04:18",
+        options: [
+          { id: "1080p60", label: "1080P60 High Bitrate (AVC)", size: "96.2 MB", transcode: "Direct Remux" },
+          { id: "720p", label: "720P Standard", size: "44.8 MB", transcode: "Direct Remux" },
+          { id: "audio", label: "Audio Only (M4A)", size: "6.8 MB", transcode: "Direct" }
+        ]
+      },
+      ig: {
+        url: "https://www.instagram.com/reel/DemoShowcase2026/",
+        platform: "Instagram", title: "Swiss Minimalist UI Motion Reel", duration: "00:38",
+        options: [
+          { id: "1080p", label: "1080p MP4 (Original)", size: "14.1 MB", transcode: "Direct" },
+          { id: "audio", label: "Audio Track (MP3)", size: "1.1 MB", transcode: "FFmpeg" }
+        ]
+      }
+    };
+
+    let lang = "en";
+    let currentParsed = null;
+    let selectedOpt = null;
+    let passkeys = [
+      { id: "pk1", name: "MacBook Pro · Touch ID", created: "2026-10-12" },
+      { id: "pk2", name: "iPhone 15 Pro · Face ID", created: "2026-11-02" }
+    ];
+    let jobs = [
+      { id: "j0", title: "Big Buck Bunny — 1080p 60fps (H.264 + AAC)", platform: "YouTube", size: "184 MB", stages: ["prepare","download","merging"], stageIdx: 3, progress: 100, done: true }
+    ];
+
+    function setView(name) {
+      ["home", "settings", "login"].forEach(v => {
+        document.getElementById(`view-${v}`).classList.toggle("hidden", v !== name);
+      });
+      document.querySelectorAll("#navTabs button").forEach(b => b.classList.toggle("active", b.dataset.view === name));
+    }
+
+    function applyI18n() {
+      document.querySelectorAll("[data-i18n]").forEach(el => {
+        el.textContent = DICT[lang][el.dataset.i18n];
+      });
+      document.getElementById("langBtn").textContent = lang === "en" ? "中文" : "EN";
+    }
+
+    function renderPasskeys() {
+      document.getElementById("passkeysList").innerHTML = passkeys.map(p => `
+        <div class="list-item">
+          <div>
+            <div style="font-weight:600;font-size:14px">${p.name}</div>
+            <div class="muted" style="font-size:12px;font-family:var(--mono)">Added ${p.created}</div>
+          </div>
+          <button onclick="removePasskey('${p.id}')">Remove</button>
+        </div>
+      `).join("");
+    }
+    window.removePasskey = (id) => { passkeys = passkeys.filter(p => p.id !== id); renderPasskeys(); };
+
+    function renderJobs() {
+      document.getElementById("jobsList").innerHTML = jobs.map(j => `
+        <div class="job">
+          <div class="job-top">
+            <span>${j.title}</span>
+            <span class="pill">${j.done ? "Ready · " + j.size : j.progress + "%"}</span>
+          </div>
+          <div class="stages">
+            ${j.stages.map((s, idx) => `<span class="stage ${idx < j.stageIdx ? "done" : (idx === j.stageIdx && !j.done ? "now" : "")}">${s}</span>`).join("")}
+          </div>
+          <div class="bar"><div style="width:${j.progress}%"></div></div>
+        </div>
+      `).join("");
+    }
+
+    function inspectURL(url) {
+      const u = url.trim();
+      let data = SAMPLES.yt;
+      if (/bilibili\.com|BV[0-9A-Za-z]{10}/i.test(u)) data = SAMPLES.bili;
+      else if (/instagram\.com/i.test(u)) data = SAMPLES.ig;
+      currentParsed = data;
+      selectedOpt = data.options[0];
+      document.getElementById("parsedPanel").classList.remove("hidden");
+      document.getElementById("parsedTitle").textContent = data.title;
+      document.getElementById("parsedMeta").textContent = `${data.platform} · ${data.duration} · ${data.options.length} formats detected`;
+      renderOptions();
+    }
+
+    function renderOptions() {
+      document.getElementById("optionsList").innerHTML = currentParsed.options.map(o => `
+        <div class="opt ${selectedOpt.id === o.id ? "selected" : ""}" onclick="selectOpt('${o.id}')">
+          <div class="title">${o.label}</div>
+          <div class="meta">${o.size} · ${o.transcode}</div>
+        </div>
+      `).join("");
+    }
+    window.selectOpt = (id) => { selectedOpt = currentParsed.options.find(o => o.id === id); renderOptions(); };
+
+    document.getElementById("parseBtn").addEventListener("click", () => inspectURL(document.getElementById("urlInput").value || SAMPLES.yt.url));
+    document.querySelectorAll(".sample-chip").forEach(btn => btn.addEventListener("click", () => {
+      const s = SAMPLES[btn.dataset.sample];
+      document.getElementById("urlInput").value = s.url;
+      inspectURL(s.url);
+    }));
+
+    document.getElementById("startDlBtn").addEventListener("click", () => {
+      if (!currentParsed || !selectedOpt) return;
+      const job = {
+        id: "j" + Date.now(),
+        title: `${currentParsed.title} — ${selectedOpt.label}`,
+        platform: currentParsed.platform,
+        size: selectedOpt.size,
+        stages: ["prepare", "download", "merging"],
+        stageIdx: 0, progress: 8, done: false
+      };
+      jobs.unshift(job);
+      renderJobs();
+      const timer = setInterval(() => {
+        job.progress = Math.min(100, job.progress + 14);
+        if (job.progress >= 30 && job.stageIdx < 1) job.stageIdx = 1;
+        if (job.progress >= 80 && job.stageIdx < 2) job.stageIdx = 2;
+        if (job.progress >= 100) { job.stageIdx = 3; job.done = true; clearInterval(timer); }
+        renderJobs();
+      }, 320);
+    });
+
+    document.getElementById("addPasskeyBtn").addEventListener("click", () => {
+      passkeys.push({ id: "pk" + Date.now(), name: `Security Key #${passkeys.length + 1}`, created: "2026-12-06" });
+      renderPasskeys();
+    });
+    document.getElementById("demoPasskeyLogin").addEventListener("click", () => setView("home"));
+    document.getElementById("demoPwLogin").addEventListener("click", () => setView("home"));
+    document.querySelectorAll("#navTabs button").forEach(b => b.addEventListener("click", () => setView(b.dataset.view)));
+    document.getElementById("langBtn").addEventListener("click", () => { lang = lang === "en" ? "zh" : "en"; applyI18n(); });
+    document.getElementById("themeBtn").addEventListener("click", () => {
+      const root = document.documentElement;
+      const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      root.setAttribute("data-theme", next);
+      document.getElementById("themeBtn").textContent = next === "dark" ? "Light" : "Dark";
+    });
+
+    applyI18n();
+    renderPasskeys();
+    renderJobs();
+  </script>
+</body>
+</html>
